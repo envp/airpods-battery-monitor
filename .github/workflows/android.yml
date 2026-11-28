@@ -41,7 +41,7 @@ jobs:
           if-no-files-found: error
 
   sign:
-    if: github.event_name == 'workflow_dispatch' && inputs.sign_release && github.ref_name == github.event.repository.default_branch
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_release && github.ref_name == github.event.repository.default_branch && github.actor == github.repository_owner
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -81,3 +81,30 @@ jobs:
           name: pod-charge-signed-release
           path: app/build/outputs/apk/release/pod-charge-release.apk
           if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_release && github.ref_name == github.event.repository.default_branch && github.actor == github.repository_owner
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4
+        with:
+          name: pod-charge-signed-release
+          path: release
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)"/\1/p' app/build.gradle.kts | head -n 1)"
+          : "${version:?Could not read app versionName}"
+          tag="v${version}"
+          gh release create "$tag" release/pod-charge-release.apk \
+            --title "Pod Charge ${version}" \
+            --generate-notes
