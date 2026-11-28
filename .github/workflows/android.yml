@@ -100,11 +100,13 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
           version="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)"/\1/p' app/build.gradle.kts | head -n 1)"
           : "${version:?Could not read app versionName}"
           tag="v${version}"
           gh release create "$tag" release/pod-charge-release.apk \
+            --target "$RELEASE_COMMIT" \
             --title "Pod Charge ${version}" \
             --generate-notes

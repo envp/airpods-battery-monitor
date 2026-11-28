@@ -1,6 +1,10 @@
 # Pod Charge
 
-Pod Charge is a root-free Android battery monitor for compatible AirPods advertisements. It uses Bluetooth Low Energy on Android 12 and newer and stores battery readings on the phone. The [Android design](DESIGN.md) describes the UI, battery forecasting, and hardware validation.
+Pod Charge is a root-free Android battery monitor for compatible AirPods on Android 12 and newer.
+
+The app listens for Bluetooth battery reports from nearby AirPods and shows the left earbud, right earbud, and case in the dashboard and home-screen widget. A lightning icon indicates charging, and a timestamp tells you when the last report arrived. Readings become stale when fresh reports stop arriving.
+
+Compatible reports provide battery levels in 10% steps. For supported models with a verified reporting format, a Kalman filter learns how quickly each battery charges or drains. As enough reliable readings arrive, it can estimate a percentage between those steps and the time to full or empty. Estimates are labeled separately from reported levels and hidden when confidence is too low. An estimated percentage is not a measured 1% reading. Processing and storage happen on the Android phone.
 
 ## Build the app
 
@@ -29,6 +33,6 @@ From an authenticated `gh` session pointed at the repository, run `gh workflow r
 ## Bluetooth readings and hardware verification
 
 - Compatible, unencrypted Apple BLE advertisements provide battery values in 10% steps. These appear with a tilde. Unavailable readings appear as a dash. Support depends on AirPods model and firmware.
-- Charging comes from the advertisement. An estimated time to full appears after observing at least 20 percentage points of progress over two minutes in a continuous charging session. The estimate uses the average rate so far and is rounded up to five minutes. The timestamp marks when the phone last received data.
+- Charging comes from the advertisement. Forecasts require sufficient history and confidence in the charge or discharge rate. Changing charging state resets the filter, and stale readings lose their estimates. Time-to-full forecasts are suppressed near full charge, where charging slows down.
 - The emulator uses a virtual Bluetooth radio. Test the actual headset on a physical Android phone by granting Nearby devices, opening the case beside the phone, and checking that the dashboard and widget update as the earbuds or case change. Test alongside other nearby AirPods before claiming that device selection is reliable.
 - Exact 1% readings require another protocol integration and compatibility testing. The public BLE advertisement path is root-free and approximate.
