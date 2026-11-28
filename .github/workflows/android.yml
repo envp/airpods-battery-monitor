@@ -1,0 +1,77 @@
+name: Android APK
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sign_release:
+        description: Sign a release APK using the repository signing credentials
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Check and assemble debug APK
+        run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: pod-charge-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  sign:
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_release && github.ref_name == github.event.repository.default_branch
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Assemble release APK
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Sign and verify release APK
+        env:
+          PODCHARGE_KEYSTORE_BASE64: ${{ secrets.PODCHARGE_KEYSTORE_BASE64 }}
+          PODCHARGE_KEYSTORE_PASSWORD: ${{ secrets.PODCHARGE_KEYSTORE_PASSWORD }}
+          PODCHARGE_KEY_ALIAS: ${{ secrets.PODCHARGE_KEY_ALIAS }}
+          PODCHARGE_KEY_PASSWORD: ${{ secrets.PODCHARGE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${PODCHARGE_KEYSTORE_BASE64:?Configure the repository signing credentials}"
+          umask 077
+          keystore="$(mktemp -p "$RUNNER_TEMP")"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$PODCHARGE_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          release_dir=app/build/outputs/apk/release
+          ./scripts/sign-apk.sh "$release_dir/app-release-unsigned.apk" "$release_dir/pod-charge-release.apk" "$keystore"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: pod-charge-signed-release
+          path: app/build/outputs/apk/release/pod-charge-release.apk
+          if-no-files-found: error

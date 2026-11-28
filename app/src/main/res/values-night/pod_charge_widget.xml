@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pod_widget_surface">#202622</color>
+    <color name="pod_widget_track">#3C4841</color>
+    <color name="pod_widget_charging">#A1DFC4</color>
+</resources>

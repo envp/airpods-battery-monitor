@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Pod Charge</string>
+    <style name="Theme.PodCharge" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">#F6FBF7</item>
+    </style>
+</resources>

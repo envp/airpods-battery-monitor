@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pod_widget_surface">#F5FAF7</color>
+    <color name="pod_widget_track">#D9E5DE</color>
+    <color name="pod_widget_charging">#1B6A55</color>
+
+    <string name="pod_widget_title">Pod Charge</string>
+    <string name="pod_widget_description">AirPods battery levels for the earbuds and case</string>
+    <string name="pod_widget_left_short">Left</string>
+    <string name="pod_widget_right_short">Right</string>
+    <string name="pod_widget_left">Left earbud</string>
+    <string name="pod_widget_right">Right earbud</string>
+    <string name="pod_widget_case">Case</string>
+    <string name="pod_widget_unavailable">—</string>
+    <string name="pod_widget_open_for_setup">Open Pod Charge to find AirPods</string>
+    <string name="pod_widget_precision_ten" formatted="false">10% steps</string>
+    <string name="pod_widget_precision_one" formatted="false">1% steps</string>
+    <string name="pod_widget_precision_mixed">Mixed precision</string>
+    <string name="pod_widget_seen">Seen %1$s</string>
+    <string name="pod_widget_seen_with_precision">%1$s · %2$s</string>
+    <string name="pod_widget_stale">Last seen %1$s</string>
+    <string name="pod_widget_accessible_value">%1$s, %2$s reported in %3$s</string>
+    <string name="pod_widget_accessible_charging">%1$s, charging</string>
+    <string name="pod_widget_accessible_unavailable">%1$s, unavailable</string>
+    <string name="pod_widget_accessible_summary">%1$s. %2$s. %3$s. %4$s. %5$s. Open Pod Charge.</string>
+
+    <style name="PodChargeWidgetLabel">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">?android:attr/textColorSecondary</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+
+    <style name="PodChargeWidgetValue">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:text">@string/pod_widget_unavailable</item>
+        <item name="android:textColor">?android:attr/textColorPrimary</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="PodChargeWidgetProgress" parent="@android:style/Widget.Material.ProgressBar.Horizontal">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">3dp</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:layout_marginBottom">5dp</item>
+        <item name="android:indeterminate">false</item>
+        <item name="android:max">100</item>
+        <item name="android:minHeight">3dp</item>
+        <item name="android:maxHeight">3dp</item>
+        <item name="android:progressDrawable">@drawable/pod_charge_widget_progress</item>
+    </style>
+
+    <style name="PodChargeWidgetBolt">
+        <item name="android:layout_width">12dp</item>
+        <item name="android:layout_height">12dp</item>
+        <item name="android:layout_marginStart">3dp</item>
+        <item name="android:src">@drawable/pod_charge_widget_charging</item>
+        <item name="android:visibility">gone</item>
+    </style>
+</resources>

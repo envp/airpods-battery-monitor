@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_details">Details</string>
+    <string name="ui_device_details">Device details</string>
+    <string name="ui_back_to_battery">Back to battery</string>
+    <string name="ui_battery">Battery</string>
+    <string name="ui_earbuds">AirPods</string>
+    <string name="ui_left_earbud">Left earbud</string>
+    <string name="ui_right_earbud">Right earbud</string>
+    <string name="ui_case">Case</string>
+    <string name="ui_charging_case">Charging case</string>
+    <string name="ui_reported_ten_percent" formatted="false">Reported · 10% steps</string>
+    <string name="ui_reported_one_percent" formatted="false">Reported · 1% steps</string>
+    <string name="ui_reported_mixed">Reported levels</string>
+    <string name="ui_reported_value">Reported %1$s</string>
+    <string name="ui_estimated_value">Est. %1$s</string>
+    <string name="ui_estimated_value_accessible">Estimated %1$s</string>
+    <string name="ui_unavailable">Unavailable</string>
+    <string name="ui_unavailable_symbol">—</string>
+    <string name="ui_charging">Charging</string>
+    <string name="ui_full">Full</string>
+    <string name="ui_low_battery">Low battery</string>
+    <string name="ui_last_reported">Last reported</string>
+    <string name="ui_empty_forecast">~%1$s to empty</string>
+    <string name="ui_full_forecast">~%1$s to full</string>
+    <string name="ui_time_hours_minutes">%1$s %2$s</string>
+    <plurals name="ui_time_hours">
+        <item quantity="one">%d hr</item>
+        <item quantity="other">%d hr</item>
+    </plurals>
+    <plurals name="ui_time_minutes">
+        <item quantity="one">%d min</item>
+        <item quantity="other">%d min</item>
+    </plurals>
+    <string name="ui_paired">Paired</string>
+    <string name="ui_nearby">Nearby</string>
+    <string name="ui_updated_now">Updated now</string>
+    <string name="ui_last_seen">Last seen %1$s</string>
+    <string name="ui_status_join">%1$s · %2$s</string>
+    <string name="ui_add_widget">Add home screen widget</string>
+    <string name="ui_widget_picker">To add a widget, touch and hold your home screen and choose Pod Charge in Widgets.</string>
+    <string name="ui_find_airpods">Find your AirPods</string>
+    <string name="ui_permission_explanation">Allow Nearby devices so Pod Charge can find your AirPods and read their battery levels.</string>
+    <string name="ui_allow_nearby">Allow Nearby devices</string>
+    <string name="ui_permission_off">Nearby devices is off</string>
+    <string name="ui_app_settings_explanation">Allow Nearby devices in the app’s permissions to read battery levels.</string>
+    <string name="ui_open_app_settings">Open app settings</string>
+    <string name="ui_try_again">Try again</string>
+    <string name="ui_bluetooth_off">Bluetooth is off</string>
+    <string name="ui_bluetooth_explanation">Turn on Bluetooth to find your AirPods.</string>
+    <string name="ui_open_bluetooth_settings">Open Bluetooth settings</string>
+    <string name="ui_searching">Searching nearby</string>
+    <string name="ui_searching_explanation">Open the charging case near your Android phone.</string>
+    <string name="ui_unsupported">Bluetooth scanning is unavailable</string>
+    <string name="ui_unsupported_explanation">Reading AirPods battery levels requires Bluetooth Low Energy.</string>
+    <string name="ui_scan_failed">Couldn’t start scanning</string>
+    <string name="ui_scan_failed_explanation">Check that Bluetooth is on and try again.</string>
+    <string name="ui_manufacturer">Manufacturer</string>
+    <string name="ui_model_family">Model family</string>
+    <string name="ui_accessory_name">Bluetooth name</string>
+    <string name="ui_model_reference">Model reference</string>
+    <string name="ui_model_reference_note">Model references are based on the detected family.</string>
+    <string name="ui_firmware">Firmware</string>
+    <string name="ui_battery_source">Battery source</string>
+    <string name="ui_bluetooth_le">Bluetooth LE</string>
+    <string name="ui_reading_precision">Reading precision</string>
+    <string name="ui_precision_ten_percent" formatted="false">10% increments</string>
+    <string name="ui_precision_one_percent" formatted="false">1% increments</string>
+    <string name="ui_precision_mixed">Varies by component</string>
+</resources>
