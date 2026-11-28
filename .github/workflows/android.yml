@@ -2,8 +2,12 @@ name: Android APK
 
 on:
   pull_request:
+    paths-ignore:
+      - 'README.md'
   push:
     branches: [main]
+    paths-ignore:
+      - 'README.md'
   workflow_dispatch:
     inputs:
       sign_release:
