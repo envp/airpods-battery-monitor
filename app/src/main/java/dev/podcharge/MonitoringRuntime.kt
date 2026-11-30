@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 
 /** Owns the process-wide scan subscription and presents the same freshness rules to both surfaces. */
 class MonitoringRuntime internal constructor(private val context: Context) {
+    private val sessionStarted = android.os.SystemClock.elapsedRealtime()
     private val repository = BatteryRepository(context)
     private val preferences = context.getSharedPreferences("pod_charge_setup", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -123,6 +124,35 @@ class MonitoringRuntime internal constructor(private val context: Context) {
 
     fun hasPermissions(): Boolean = NEARBY_PERMISSIONS.all {
         context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun diagnosticsReport(): String = buildString {
+        val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        appendLine("Pod Charge diagnostics — format 1")
+        appendLine("Generated: ${java.time.Instant.now()}")
+        appendLine("App: ${packageInfo.versionName} (${packageInfo.longVersionCode})")
+        appendLine("Phone: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+        appendLine("Android: ${android.os.Build.VERSION.RELEASE}, API ${android.os.Build.VERSION.SDK_INT}")
+        appendLine("Security patch: ${android.os.Build.VERSION.SECURITY_PATCH}")
+        appendLine("Session age seconds: ${(android.os.SystemClock.elapsedRealtime() - sessionStarted) / 1000}")
+        appendLine("Monitor status: ${state.value.status}")
+        NEARBY_PERMISSIONS.forEach {
+            appendLine("${it.substringAfterLast('.')}: ${context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED}")
+        }
+        val location = context.getSystemService(android.location.LocationManager::class.java)
+        appendLine("System location enabled: ${location?.isLocationEnabled}")
+        val power = context.getSystemService(android.os.PowerManager::class.java)
+        appendLine("Battery saver: ${power?.isPowerSaveMode}")
+        appendLine("Battery optimization exempt: ${power?.isIgnoringBatteryOptimizations(context.packageName)}")
+        appendLine("Scan configuration: low power, PendingIntent, Apple manufacturer 0x004c, message type 0x07")
+        appendLine("neverForLocation: true (Android may filter some advertisements)")
+        appendLine("Last accepted model code: ${snapshot.value?.device?.modelCode?.let { "0x%04x".format(it) } ?: "none"}")
+        appendLine("Last accepted snapshot stale: ${snapshot.value?.stale ?: "no snapshot"}")
+        appendLine("Last accepted snapshot age seconds: ${snapshot.value?.let { ((System.currentTimeMillis() - it.seenAtMillis) / 1000).coerceAtLeast(0) } ?: "none"}")
+        appendLine()
+        append(repository.diagnostics.report())
+        appendLine()
+        appendLine("No Bluetooth addresses, accessory names, serial numbers, raw advertisements, or system logs are included.")
     }
 
     companion object {

@@ -12,6 +12,8 @@ Download the APK from [Releases](https://github.com/envp/airpods-battery-monitor
 
 Compatibility depends on the AirPods model, firmware, and Android phone. Physical device validation is still in progress.
 
+If detection stays on **Searching nearby**, keep the case open beside the phone for 30 seconds, then open **More → Diagnostics → Share attachment**. Choose your email app to send the text report with your AirPods generation and a description of the problem. You can review the report before sharing it.
+
 ## Build from source
 
 Use JDK 17, Android SDK Platform 36, and Build Tools 35.0.0. Point `ANDROID_HOME` or `local.properties` at the SDK.
@@ -22,3 +24,5 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 The [build workflow](.github/workflows/android.yml) runs lint, unit tests, and APK assembly for pull requests and pushes to `main`.
+
+For testing with real AirPods advertisements on macOS, see the [Bluetooth emulator dev tools](scripts/dev-bluetooth/README.md).

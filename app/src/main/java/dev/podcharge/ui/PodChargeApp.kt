@@ -2,6 +2,9 @@ package dev.podcharge.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +14,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +28,7 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,11 +48,14 @@ fun PodChargeApp(
     onPinWidget: (() -> Unit)?,
     artwork: AccessoryArtwork = { part, _, modifier -> PlaceholderArtwork(part, modifier) },
     colorScheme: ColorScheme? = null,
+    onDiagnosticsReport: () -> String = { "" },
+    onShareDiagnostics: (String) -> Unit = {},
 ) {
     val expanded = currentWindowAdaptiveInfo().windowSizeClass
         .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)
     PodChargeTheme(colorScheme = colorScheme) {
-        PodChargeScreen(state, expanded, onRequestNearby, onOpenBluetoothSettings, onPinWidget, artwork)
+        PodChargeScreen(state, expanded, onRequestNearby, onOpenBluetoothSettings, onPinWidget, artwork,
+            onDiagnosticsReport, onShareDiagnostics)
     }
 }
 
@@ -57,7 +68,11 @@ internal fun PodChargeScreen(
     onOpenBluetoothSettings: () -> Unit,
     onPinWidget: (() -> Unit)?,
     artwork: AccessoryArtwork,
+    onDiagnosticsReport: () -> String = { "" },
+    onShareDiagnostics: (String) -> Unit = {},
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
+    var report by rememberSaveable { mutableStateOf<String?>(null) }
     var detailsOpen by rememberSaveable { mutableStateOf(false) }
     val snapshot = state.snapshot
     val showDetails = detailsOpen && snapshot != null
@@ -89,6 +104,15 @@ internal fun PodChargeScreen(
                             Text(stringResource(R.string.ui_details))
                         }
                     }
+                    Box {
+                        TextButton(onClick = { menuOpen = true }) { Text(stringResource(R.string.ui_more)) }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.ui_diagnostics)) }, onClick = {
+                                menuOpen = false
+                                report = onDiagnosticsReport()
+                            })
+                        }
+                    }
                 },
             )
         },
@@ -110,5 +134,26 @@ internal fun PodChargeScreen(
                 Dashboard(state, expanded, onRequestNearby, onOpenBluetoothSettings, onPinWidget, artwork, contentModifier)
             }
         }
+    }
+    report?.let { currentReport ->
+        AlertDialog(
+            onDismissRequest = { report = null },
+            title = { Text(stringResource(R.string.ui_diagnostics)) },
+            text = {
+                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.ui_diagnostics_explanation))
+                    SelectionContainer {
+                        Text(currentReport, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 12.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { onShareDiagnostics(currentReport); report = null }) {
+                    Text(stringResource(R.string.ui_share_attachment))
+                }
+            },
+            dismissButton = { TextButton(onClick = { report = null }) { Text(stringResource(R.string.ui_cancel)) } },
+        )
     }
 }

@@ -11,3 +11,5 @@
 *.jks
 *.keystore
 .DS_Store
+/.dev-bluetooth/
+__pycache__/

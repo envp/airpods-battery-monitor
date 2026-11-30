@@ -1,5 +1,7 @@
 package dev.podcharge.battery
 
+import dev.podcharge.diagnostics.ScanDiagnostics.Event
+
 internal data class AdvertisedBattery(val percent: Int, val charging: Boolean)
 
 internal data class AirPodsModel(
@@ -17,7 +19,7 @@ internal data class AirPodsAdvertisement(
 ) {
     companion object {
         const val APPLE_MANUFACTURER_ID = 0x004c
-        val FILTER_PREFIX: ByteArray get() = byteArrayOf(0x07, 0x19, 0x01)
+        val FILTER_PREFIX: ByteArray get() = byteArrayOf(0x07)
         private const val PAYLOAD_SIZE = 27
 
         // Proximity pairing codes are documented by the Continuity research community.
@@ -35,31 +37,32 @@ internal data class AirPodsAdvertisement(
         )
 
         fun decode(bytes: ByteArray?): AirPodsAdvertisement? {
-            if (bytes == null || bytes.size < PAYLOAD_SIZE) return null
-            if (bytes[0] != 0x07.toByte() || bytes[1] != 0x19.toByte() || bytes[2] != 0x01.toByte()) {
-                return null
-            }
+            if (rejectionReason(bytes) != null || bytes == null) return null
 
             val modelCode = (bytes.unsignedAt(3) shl 8) or bytes.unsignedAt(4)
-            // Other Apple audio devices use this prefix but need different component layouts.
-            val model = models[modelCode] ?: return null
+            val model = models.getValue(modelCode)
             val status = bytes.unsignedAt(5)
             val levels = bytes.unsignedAt(6)
             val caseAndFlags = bytes.unsignedAt(7)
             val first = reading(levels and 0x0f, caseAndFlags and 0x10 != 0)
             val second = reading(levels ushr 4, caseAndFlags and 0x20 != 0)
             val flipped = status and 0x20 == 0
-            // The case field is unreliable when neither bud is in the case.
             val case = if (status and 0x54 != 0) reading(caseAndFlags and 0x0f, caseAndFlags and 0x40 != 0)
                 else null
+            return AirPodsAdvertisement(modelCode, model, if (flipped) second else first,
+                if (flipped) first else second, case)
+        }
 
-            return AirPodsAdvertisement(
-                modelCode = modelCode,
-                model = model,
-                left = if (flipped) second else first,
-                right = if (flipped) first else second,
-                case = case,
-            )
+        fun rejectionReason(bytes: ByteArray?): Event? {
+            if (bytes == null) return Event.NO_APPLE_DATA
+            if (bytes.size < PAYLOAD_SIZE) return Event.PAYLOAD_TOO_SHORT
+            if (bytes[0] != 0x07.toByte() || bytes[1] != 0x19.toByte() || bytes[2] != 0x01.toByte()) {
+                return Event.UNSUPPORTED_HEADER
+            }
+
+            val modelCode = (bytes.unsignedAt(3) shl 8) or bytes.unsignedAt(4)
+            // Other Apple audio devices use this prefix but need different component layouts.
+            return if (models.containsKey(modelCode)) null else Event.UNKNOWN_MODEL
         }
 
         private fun reading(nibble: Int, charging: Boolean): AdvertisedBattery? =

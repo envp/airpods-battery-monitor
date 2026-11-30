@@ -38,6 +38,8 @@ jobs:
           log-accepted-android-sdk-licenses: 'false'
       - name: Check and assemble debug APK
         run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
+      - name: Check Bluetooth dev tooling
+        run: python3 -m unittest discover -s scripts/dev-bluetooth -p 'test_*.py'
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: pod-charge-debug

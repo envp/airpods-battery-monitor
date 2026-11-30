@@ -18,6 +18,8 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import dev.podcharge.BluetoothEvents
+import dev.podcharge.diagnostics.ScanDiagnostics
+import dev.podcharge.diagnostics.ScanDiagnostics.Event
 import dev.podcharge.model.AccessoryInfo
 import dev.podcharge.model.BatterySnapshot
 import dev.podcharge.model.ComponentBattery
@@ -34,6 +36,8 @@ import kotlinx.coroutines.launch
 
 /** App-scoped owner of the filtered BLE scan and its last accepted battery reading. */
 class BatteryRepository(context: Context) {
+    val diagnostics = ScanDiagnostics()
+    private var scanStarted = false
     private val application = context.applicationContext
     private val store = BatterySnapshotStore(application)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -56,12 +60,14 @@ class BatteryRepository(context: Context) {
     @SuppressLint("MissingPermission")
     @Synchronized
     fun startMonitoring(): Boolean {
+        diagnostics.record(Event.SCAN_REQUESTED)
         expireIfNeeded(SystemClock.elapsedRealtime(), System.currentTimeMillis())
-        if (!hasPermissions()) return false
+        if (!hasPermissions()) { diagnostics.record(Event.PERMISSION_MISSING); return false }
+        if (scanStarted) { diagnostics.record(Event.SCAN_ALREADY_ACTIVE); return true }
         return try {
-            val adapter = adapter() ?: return false
-            if (!adapter.isEnabled) return false
-            val scanner = adapter.bluetoothLeScanner ?: return false
+            val adapter = adapter() ?: run { diagnostics.record(Event.ADAPTER_UNAVAILABLE); return false }
+            if (!adapter.isEnabled) { diagnostics.record(Event.BLUETOOTH_OFF); return false }
+            val scanner = adapter.bluetoothLeScanner ?: run { diagnostics.record(Event.SCANNER_UNAVAILABLE); return false }
             val callback = pendingResult(PendingIntent.FLAG_MUTABLE) ?: return false
             val filter = ScanFilter.Builder()
                 .setManufacturerData(AirPodsAdvertisement.APPLE_MANUFACTURER_ID, AirPodsAdvertisement.FILTER_PREFIX)
@@ -69,11 +75,18 @@ class BatteryRepository(context: Context) {
             val settings = ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
                 .build()
+            // Replace any subscription from an earlier process or app version.
+            scanner.stopScan(callback)
             val result = scanner.startScan(listOf(filter), settings, callback)
-            result == 0 || result == ScanCallback.SCAN_FAILED_ALREADY_STARTED
+            scanStarted = result == 0 || result == ScanCallback.SCAN_FAILED_ALREADY_STARTED
+            if (scanStarted) diagnostics.record(Event.SCAN_STARTED)
+            else diagnostics.error(Event.SCAN_START_ERROR, result)
+            scanStarted
         } catch (_: SecurityException) {
+            diagnostics.record(Event.SECURITY_ERROR)
             false
         } catch (_: IllegalStateException) {
+            diagnostics.record(Event.STATE_ERROR)
             false
         }
     }
@@ -81,6 +94,8 @@ class BatteryRepository(context: Context) {
     @SuppressLint("MissingPermission")
     @Synchronized
     fun stopMonitoring() {
+        scanStarted = false
+        diagnostics.record(Event.SCAN_STOPPED)
         stoppedAtElapsed = SystemClock.elapsedRealtime()
         try {
             val callback = pendingResult(PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_NO_CREATE)
@@ -105,6 +120,7 @@ class BatteryRepository(context: Context) {
         if (intent.action != SCAN_ACTION || !hasPermissions()) return
         val error = intent.getIntExtra(BluetoothLeScanner.EXTRA_ERROR_CODE, 0)
         if (error != 0) {
+            diagnostics.error(Event.SCAN_CALLBACK_ERROR, error)
             if (error != ScanCallback.SCAN_FAILED_ALREADY_STARTED) {
                 Log.w(TAG, "BLE scan ended with error code $error")
                 stopMonitoring()
@@ -117,13 +133,20 @@ class BatteryRepository(context: Context) {
         try {
             if (adapter()?.isEnabled != true) return
             for (result in intent.scanResults().sortedBy { it.timestampNanos }) {
+                diagnostics.record(Event.RESULTS_DELIVERED)
                 val elapsed = result.timestampNanos / 1_000_000
                 val age = elapsedNow - elapsed
-                if (elapsed <= maxOf(lastAcceptedElapsed, stoppedAtElapsed) || age !in 0 until FRESH_FOR_MILLIS) continue
-                val record = result.scanRecord ?: continue
-                val advertisement = AirPodsAdvertisement.decode(
-                    record.getManufacturerSpecificData(AirPodsAdvertisement.APPLE_MANUFACTURER_ID),
-                ) ?: continue
+                if (elapsed <= maxOf(lastAcceptedElapsed, stoppedAtElapsed) || age !in 0 until FRESH_FOR_MILLIS) {
+                    diagnostics.record(Event.STALE_OR_DUPLICATE); continue
+                }
+                val record = result.scanRecord
+                if (record == null) { diagnostics.record(Event.NO_SCAN_RECORD); continue }
+                val payload = record.getManufacturerSpecificData(AirPodsAdvertisement.APPLE_MANUFACTURER_ID)
+                if (payload != null) diagnostics.packetMetadata(payload)
+                val rejection = AirPodsAdvertisement.rejectionReason(payload)
+                if (rejection != null) { diagnostics.record(rejection); continue }
+                val advertisement = AirPodsAdvertisement.decode(payload) ?: continue
+                diagnostics.record(Event.DECODED)
                 val device = result.device
                 val paired = device.bondState == BluetoothDevice.BOND_BONDED
                 val info = AccessoryInfo(
@@ -136,6 +159,7 @@ class BatteryRepository(context: Context) {
                 accept(device.address, info, advertisement, elapsed, wallNow - age, age)
             }
         } catch (_: SecurityException) {
+            diagnostics.record(Event.SECURITY_ERROR)
             // The user can revoke Nearby devices permissions between delivery and parsing.
         }
     }
@@ -153,12 +177,14 @@ class BatteryRepository(context: Context) {
         if (previous != null && !sameSource && !previous.snapshot.stale) {
             // Keep a fresh detected set instead of switching between nearby random addresses.
             // A verified Android bond may take priority over an unmatched advertisement.
-            if (!info.confirmedPaired || previous.snapshot.device.confirmedPaired) return
+            if (!info.confirmedPaired || previous.snapshot.device.confirmedPaired) {
+                diagnostics.record(Event.OTHER_ACCESSORY); return
+            }
         }
         if (sameSource && previous?.snapshot?.stale == false &&
             previous.snapshot.device == info && lastAdvertisement == advertisement &&
             elapsed - lastAcceptedElapsed < HEARTBEAT_MILLIS
-        ) return
+        ) { diagnostics.record(Event.UNCHANGED_READING); return }
 
         if (!sameSource || previous?.snapshot?.stale == true) estimates = Projections()
         val floor = advertisement.model.verifiedFloorQuantization
@@ -173,6 +199,7 @@ class BatteryRepository(context: Context) {
         lastAcceptedElapsed = elapsed
         val stored = StoredSnapshot(address, advertisement.modelCode, reading)
         publish(stored)
+        diagnostics.record(Event.SNAPSHOT_UPDATED)
         scheduleExpiry(reading, age)
     }
 
