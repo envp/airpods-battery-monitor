@@ -135,33 +135,58 @@ class MonitoringRuntime internal constructor(private val context: Context) {
         context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun diagnosticsReport(): String = buildString {
+    fun diagnosticsReport(): String {
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-        appendLine("Pod Charge diagnostics — format 1")
-        appendLine("Generated: ${java.time.Instant.now()}")
-        appendLine("App: ${packageInfo.versionName} (${packageInfo.longVersionCode})")
-        appendLine("Phone: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
-        appendLine("Android: ${android.os.Build.VERSION.RELEASE}, API ${android.os.Build.VERSION.SDK_INT}")
-        appendLine("Security patch: ${android.os.Build.VERSION.SECURITY_PATCH}")
-        appendLine("Session age seconds: ${(android.os.SystemClock.elapsedRealtime() - sessionStarted) / 1000}")
-        appendLine("Monitor status: ${state.value.status}")
-        NEARBY_PERMISSIONS.forEach {
-            appendLine("${it.substringAfterLast('.')}: ${context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED}")
-        }
         val location = context.getSystemService(android.location.LocationManager::class.java)
-        appendLine("System location enabled: ${location?.isLocationEnabled}")
         val power = context.getSystemService(android.os.PowerManager::class.java)
-        appendLine("Battery saver: ${power?.isPowerSaveMode}")
-        appendLine("Battery optimization exempt: ${power?.isIgnoringBatteryOptimizations(context.packageName)}")
-        appendLine("Scan configuration: ${repository.scanDescription}")
-        appendLine("neverForLocation: true (Android may filter some advertisements)")
-        appendLine("Last accepted model code: ${snapshot.value?.device?.modelCode?.let { "0x%04x".format(it) } ?: "none"}")
-        appendLine("Last accepted snapshot stale: ${snapshot.value?.stale ?: "no snapshot"}")
-        appendLine("Last accepted snapshot age seconds: ${snapshot.value?.let { ((System.currentTimeMillis() - it.seenAtMillis) / 1000).coerceAtLeast(0) } ?: "none"}")
-        appendLine()
-        append(repository.diagnostics.report())
-        appendLine()
-        appendLine("No Bluetooth addresses, accessory names, serial numbers, raw advertisements, or system logs are included.")
+        val latest = snapshot.value
+        fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+        return org.json.JSONObject().apply {
+            put("schemaVersion", 2)
+            put("generatedAt", java.time.Instant.now().toString())
+            put("app", org.json.JSONObject().apply {
+                put("packageName", context.packageName)
+                put("versionName", packageInfo.versionName ?: org.json.JSONObject.NULL)
+                put("versionCode", packageInfo.longVersionCode)
+            })
+            put("phone", org.json.JSONObject().apply {
+                put("manufacturer", android.os.Build.MANUFACTURER)
+                put("model", android.os.Build.MODEL)
+                put("androidVersion", android.os.Build.VERSION.RELEASE)
+                put("apiLevel", android.os.Build.VERSION.SDK_INT)
+                put("securityPatch", android.os.Build.VERSION.SECURITY_PATCH)
+            })
+            put("session", org.json.JSONObject().apply {
+                put("scope", "current_process")
+                put("ageSeconds", (android.os.SystemClock.elapsedRealtime() - sessionStarted) / 1000)
+                put("monitorStatus", state.value.status.name)
+            })
+            put("permissions", org.json.JSONObject().apply {
+                put("bluetoothScanGranted", granted(Manifest.permission.BLUETOOTH_SCAN))
+                put("bluetoothConnectGranted", granted(Manifest.permission.BLUETOOTH_CONNECT))
+            })
+            put("environment", org.json.JSONObject().apply {
+                put("locationServicesEnabled", location?.isLocationEnabled ?: org.json.JSONObject.NULL)
+                put("batterySaverEnabled", power?.isPowerSaveMode ?: org.json.JSONObject.NULL)
+                put("batteryOptimizationExempt", power?.isIgnoringBatteryOptimizations(context.packageName) ?: org.json.JSONObject.NULL)
+            })
+            put("scan", repository.diagnostics.toJson().apply {
+                put("configuration", repository.scanConfiguration())
+                put("scope", "apple_advertisements_delivered_by_android")
+            })
+            put("lastSnapshot", latest?.let { org.json.JSONObject().apply {
+                put("modelCode", it.device.modelCode ?: org.json.JSONObject.NULL)
+                put("stale", it.stale)
+                put("ageSeconds", ((System.currentTimeMillis() - it.seenAtMillis) / 1000).coerceAtLeast(0))
+            } } ?: org.json.JSONObject.NULL)
+            put("privacy", org.json.JSONObject().apply {
+                put("bluetoothAddressesIncluded", false)
+                put("accessoryNamesIncluded", false)
+                put("serialNumbersIncluded", false)
+                put("rawPacketsIncluded", false)
+                put("systemLogsIncluded", false)
+            })
+        }.toString(2)
     }
 
     companion object {

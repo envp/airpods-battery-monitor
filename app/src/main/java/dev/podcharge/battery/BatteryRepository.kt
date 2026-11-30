@@ -41,10 +41,26 @@ class BatteryRepository(context: Context) {
     private var scanMode = ScanMode.STOPPED
     private val errors = MutableStateFlow(false)
     val scanErrors: StateFlow<Boolean> = errors.asStateFlow()
-    val scanDescription: String get() = when (scanMode) {
-        ScanMode.FOREGROUND -> "low latency, direct callback, software Apple/Continuity filtering"
-        ScanMode.BACKGROUND -> "low power, PendingIntent, Apple manufacturer filter"
-        ScanMode.STOPPED -> "stopped"
+    @Synchronized
+    fun scanConfiguration(): org.json.JSONObject = org.json.JSONObject().apply {
+        put("mode", scanMode.name.lowercase(java.util.Locale.ROOT))
+        put("delivery", when (scanMode) {
+            ScanMode.FOREGROUND -> "direct_callback"
+            ScanMode.BACKGROUND -> "pending_intent"
+            ScanMode.STOPPED -> org.json.JSONObject.NULL
+        })
+        put("dutyCycle", when (scanMode) {
+            ScanMode.FOREGROUND -> "low_latency"
+            ScanMode.BACKGROUND -> "low_power"
+            ScanMode.STOPPED -> org.json.JSONObject.NULL
+        })
+        put("filtering", when (scanMode) {
+            ScanMode.FOREGROUND -> "software_apple_continuity"
+            ScanMode.BACKGROUND -> "controller_apple_manufacturer"
+            ScanMode.STOPPED -> org.json.JSONObject.NULL
+        })
+        put("manufacturerId", AirPodsAdvertisement.APPLE_MANUFACTURER_ID)
+        put("neverForLocation", true)
     }
     private val foregroundCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {

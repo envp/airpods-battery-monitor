@@ -4,6 +4,7 @@ import dev.podcharge.battery.AirPodsAdvertisement
 import dev.podcharge.diagnostics.ScanDiagnostics.Event
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONObject
 
 class ScanDiagnosticsTest {
     private fun payload(model: Int = 0x1320, subtype: Int = 1) = ByteArray(27).apply {
@@ -31,25 +32,43 @@ class ScanDiagnosticsTest {
         diagnostics.record(Event.DECODED)
         diagnostics.error(Event.SCAN_CALLBACK_ERROR, 6)
         diagnostics.packetMetadata(payload)
-        val report = diagnostics.report()
-        assertTrue(report.contains("RESULTS_DELIVERED: 1"))
-        assertTrue(report.contains("Last Android scan error: 6"))
-        assertTrue(report.contains("model=0x1320"))
-        assertFalse(report.contains("PRIVATE_PAYLOAD"))
-        assertTrue(report.contains("UNKNOWN_MODEL: 0"))
+        // Round-trip the exported representation through an independent JSON parse.
+        val encoded = diagnostics.toJson().toString(2)
+        val report = JSONObject(encoded)
+        assertEquals(1L, report.getJSONObject("events").getLong("RESULTS_DELIVERED"))
+        assertEquals(0L, report.getJSONObject("events").getLong("UNKNOWN_MODEL"))
+        assertEquals(6, report.getInt("lastErrorCode"))
+        val observation = report.getJSONArray("packetObservations").getJSONObject(0)
+        assertEquals(0x1320, observation.getInt("modelCode"))
+        assertEquals(27, observation.getInt("manufacturerDataLength"))
+        assertEquals(1L, observation.getLong("count"))
+        assertFalse(encoded.contains("PRIVATE_PAYLOAD"))
     }
 
     @Test fun protocolMetadataIsBoundedDespiteManyUnknownModels() {
         val diagnostics = ScanDiagnostics()
         repeat(100) { diagnostics.packetMetadata(payload(model = it)) }
-        assertEquals(32, diagnostics.report().lineSequence().count { it.startsWith("length=") })
+        assertEquals(32, diagnostics.toJson().getJSONArray("packetObservations").length())
+        assertEquals(68, diagnostics.toJson().getLong("unlistedPacketCount"))
+    }
+
+    @Test fun emptyReportHasNumericZeroCountsAndEmptyObservations() {
+        val json = JSONObject(ScanDiagnostics().toJson().toString())
+        assertEquals(0, json.getJSONArray("packetObservations").length())
+        assertTrue(json.isNull("lastErrorCode"))
+        Event.entries.forEach { assertEquals(0L, json.getJSONObject("events").getLong(it.name)) }
     }
 
     @Test fun shortUnknownLayoutDoesNotInventAnAccessoryModel() {
         val short = byteArrayOf(7, 17, 6, 0x64, 0x46) + ByteArray(14)
         val diagnostics = ScanDiagnostics()
         diagnostics.packetMetadata(short)
-        assertTrue(diagnostics.report().contains("model=unavailable"))
-        assertFalse(diagnostics.report().contains("0x6446"))
+        val report = JSONObject(diagnostics.toJson().toString())
+        val observation = report.getJSONArray("packetObservations").getJSONObject(0)
+        assertTrue(observation.isNull("modelCode"))
+        assertTrue(observation.isNull("batteryStatusPrefix"))
+        assertEquals(7, observation.getInt("firstMessageType"))
+        assertEquals(17, observation.getInt("firstDeclaredPayloadLength"))
+        assertTrue(report.isNull("lastErrorCode"))
     }
 }

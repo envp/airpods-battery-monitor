@@ -2,7 +2,7 @@
 <resources>
     <string name="ui_more">More</string>
     <string name="ui_diagnostics">Diagnostics</string>
-    <string name="ui_diagnostics_explanation">For detection problems, keep the case open near the phone for 30 seconds before opening this report. Review it below, then choose your email app to send it as a text attachment. The report includes phone details and scan activity. It excludes device addresses, accessory names, and raw packets.</string>
+    <string name="ui_diagnostics_explanation">For detection problems, keep the case open near the phone for 30 seconds before opening this report. Review it below, then choose your email app to send it as a JSON attachment. The report includes phone details and scan activity. It excludes device addresses, accessory names, and raw packets.</string>
     <string name="ui_share_attachment">Share attachment</string>
     <string name="ui_cancel">Cancel</string>
     <string name="ui_share_diagnostics">Email or share diagnostics</string>

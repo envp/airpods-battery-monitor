@@ -1,6 +1,8 @@
 package dev.podcharge.diagnostics
 
 import dev.podcharge.battery.AirPodsAdvertisement
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Process-session diagnostics. Accepts only fixed event names and numeric protocol metadata. */
 class ScanDiagnostics {
@@ -13,9 +15,18 @@ class ScanDiagnostics {
         OTHER_ACCESSORY, UNCHANGED_READING, SNAPSHOT_UPDATED,
     }
 
+    private data class ProtocolMetadata(
+        val manufacturerDataLength: Int,
+        val firstMessageType: Int?,
+        val firstDeclaredPayloadLength: Int?,
+        val batteryStatusPrefix: Int?,
+        val modelCode: Int?,
+    )
+
     private val counts = linkedMapOf<Event, Long>()
-    private val metadata = linkedMapOf<String, Long>()
+    private val metadata = linkedMapOf<ProtocolMetadata, Long>()
     private var lastScanError: Int? = null
+    private var unlistedPacketCount = 0L
 
     @Synchronized
     fun record(event: Event) { counts[event] = (counts[event] ?: 0) + 1 }
@@ -28,22 +39,35 @@ class ScanDiagnostics {
 
     @Synchronized
     fun packetMetadata(payload: ByteArray) {
-        // Never retain an address, friendly name, or encrypted payload.
+        // Read model/status fields only from a validated plaintext battery layout.
         val frame = AirPodsAdvertisement.inspect(payload).frame
-        val subtype = frame?.getOrNull(2)?.toInt()?.and(0xff)
-        val model = frame?.let { ((it[3].toInt() and 0xff) shl 8) or (it[4].toInt() and 0xff) }
-        val key = "length=${payload.size}, subtype=${subtype ?: "unavailable"}, model=${model?.let { "0x%04x".format(it) } ?: "unavailable"}"
+        fun ByteArray.unsignedAtOrNull(index: Int) = getOrNull(index)?.toInt()?.and(0xff)
+        val key = ProtocolMetadata(
+            manufacturerDataLength = payload.size,
+            firstMessageType = payload.unsignedAtOrNull(0),
+            firstDeclaredPayloadLength = payload.unsignedAtOrNull(1),
+            batteryStatusPrefix = frame?.unsignedAtOrNull(2),
+            modelCode = frame?.let { ((it[3].toInt() and 0xff) shl 8) or (it[4].toInt() and 0xff) },
+        )
         if (metadata.containsKey(key) || metadata.size < 32) metadata[key] = (metadata[key] ?: 0) + 1
+        else unlistedPacketCount++
     }
 
     @Synchronized
-    fun report(): String = buildString {
-        appendLine("Scan events (current app process only):")
-        Event.entries.forEach { appendLine("${it.name}: ${counts[it] ?: 0}") }
-        appendLine("Last Android scan error: ${lastScanError ?: "none"}")
-        appendLine("Observed protocol metadata (up to 32 combinations):")
-        metadata.forEach { (key, count) -> appendLine("$key: $count packets") }
-        appendLine("Counts cover Apple advertisements delivered by Android under the current scan configuration.")
-        appendLine("Zero packets cannot distinguish no radio broadcasts from system filtering.")
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("events", JSONObject().apply { Event.entries.forEach { put(it.name, counts[it] ?: 0L) } })
+        put("lastErrorCode", lastScanError ?: JSONObject.NULL)
+        put("observationLimit", 32)
+        put("unlistedPacketCount", unlistedPacketCount)
+        put("packetObservations", JSONArray().apply {
+            metadata.forEach { (key, count) -> put(JSONObject().apply {
+                put("manufacturerDataLength", key.manufacturerDataLength)
+                put("firstMessageType", key.firstMessageType ?: JSONObject.NULL)
+                put("firstDeclaredPayloadLength", key.firstDeclaredPayloadLength ?: JSONObject.NULL)
+                put("batteryStatusPrefix", key.batteryStatusPrefix ?: JSONObject.NULL)
+                put("modelCode", key.modelCode ?: JSONObject.NULL)
+                put("count", count)
+            }) }
+        })
     }
 }
