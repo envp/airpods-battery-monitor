@@ -31,6 +31,7 @@ class MonitoringRuntime internal constructor(private val context: Context) {
     private val preferences = context.getSharedPreferences("pod_charge_setup", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var scanFailed = false
+    private var foreground = false
 
     private val mutableSnapshot = MutableStateFlow<BatterySnapshot?>(null)
     val snapshot = mutableSnapshot.asStateFlow()
@@ -50,12 +51,20 @@ class MonitoringRuntime internal constructor(private val context: Context) {
         scope.launch {
             repository.snapshot.collect { updateSurfaces() }
         }
+        scope.launch {
+            repository.scanErrors.collect { failed -> scanFailed = failed; updateSurfaces() }
+        }
+    }
+
+    fun setForeground(visible: Boolean) {
+        foreground = visible
+        refresh()
     }
 
     fun refresh() {
         val status = environment()
         scanFailed = if (status == MonitorStatus.SEARCHING) {
-            !repository.startMonitoring()
+            !repository.startMonitoring(foreground)
         } else {
             repository.stopMonitoring()
             false
@@ -144,7 +153,7 @@ class MonitoringRuntime internal constructor(private val context: Context) {
         val power = context.getSystemService(android.os.PowerManager::class.java)
         appendLine("Battery saver: ${power?.isPowerSaveMode}")
         appendLine("Battery optimization exempt: ${power?.isIgnoringBatteryOptimizations(context.packageName)}")
-        appendLine("Scan configuration: low power, PendingIntent, Apple manufacturer 0x004c, message type 0x07")
+        appendLine("Scan configuration: ${repository.scanDescription}")
         appendLine("neverForLocation: true (Android may filter some advertisements)")
         appendLine("Last accepted model code: ${snapshot.value?.device?.modelCode?.let { "0x%04x".format(it) } ?: "none"}")
         appendLine("Last accepted snapshot stale: ${snapshot.value?.stale ?: "no snapshot"}")

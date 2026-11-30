@@ -51,6 +51,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        runtime.setForeground(true)
+    }
+
+    override fun onStop() {
+        runtime.setForeground(false)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         runtime.refresh()

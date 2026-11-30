@@ -48,4 +48,31 @@ class AirPodsAdvertisementTest {
         val fields = intArrayOf(0x07, 0x19, 0x01, 0x0e, 0x20, status, levels, caseAndFlags)
         fields.forEachIndexed { index, value -> this[index] = value.toByte() }
     }
+
+    @Test
+    fun findsBatteryMessageAfterOtherContinuityMessages() {
+        val prefix = byteArrayOf(0x10, 2, 0x0b, 0x1c)
+        val battery = proximity(0x64, 0x78, 0x51).apply { this[3] = 0x13 }
+        val decoded = checkNotNull(AirPodsAdvertisement.decode(prefix + battery))
+        assertEquals("AirPods 3", decoded.model.name)
+        assertEquals(AdvertisedBattery(80, true), decoded.left)
+    }
+
+    @Test
+    fun skipsShortProximityFrameBeforeValidBatteryMessage() {
+        val short = byteArrayOf(7, 17, 6) + ByteArray(16)
+        val battery = proximity(0x64, 0x78, 0x51)
+        assertNull(AirPodsAdvertisement.decode(short))
+        assertNull(AirPodsAdvertisement.inspect(short).frame)
+        assertEquals("AirPods Pro", checkNotNull(AirPodsAdvertisement.decode(short + battery)).model.name)
+    }
+
+    @Test
+    fun rejectsMalformedContinuityLengthsWithoutReadingBatteryOffsets() {
+        val battery = proximity(0x64, 0x78, 0x51)
+        assertNull(AirPodsAdvertisement.decode(byteArrayOf(0x10, 0x7f) + battery))
+        assertNull(AirPodsAdvertisement.decode(byteArrayOf(0x10, 0)))
+        assertNull(AirPodsAdvertisement.decode(byteArrayOf(0x10, 0) + battery.copyOf(26)))
+        assertEquals("AirPods Pro", checkNotNull(AirPodsAdvertisement.decode(byteArrayOf(0x10, 0) + battery)).model.name)
+    }
 }

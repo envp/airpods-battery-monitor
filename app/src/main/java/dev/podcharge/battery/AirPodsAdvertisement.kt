@@ -19,7 +19,6 @@ internal data class AirPodsAdvertisement(
 ) {
     companion object {
         const val APPLE_MANUFACTURER_ID = 0x004c
-        val FILTER_PREFIX: ByteArray get() = byteArrayOf(0x07)
         private const val PAYLOAD_SIZE = 27
 
         // Proximity pairing codes are documented by the Continuity research community.
@@ -37,13 +36,15 @@ internal data class AirPodsAdvertisement(
         )
 
         fun decode(bytes: ByteArray?): AirPodsAdvertisement? {
-            if (rejectionReason(bytes) != null || bytes == null) return null
+            val inspection = inspect(bytes)
+            if (inspection.rejection != null) return null
+            val message = inspection.frame ?: return null
 
-            val modelCode = (bytes.unsignedAt(3) shl 8) or bytes.unsignedAt(4)
+            val modelCode = (message.unsignedAt(3) shl 8) or message.unsignedAt(4)
             val model = models.getValue(modelCode)
-            val status = bytes.unsignedAt(5)
-            val levels = bytes.unsignedAt(6)
-            val caseAndFlags = bytes.unsignedAt(7)
+            val status = message.unsignedAt(5)
+            val levels = message.unsignedAt(6)
+            val caseAndFlags = message.unsignedAt(7)
             val first = reading(levels and 0x0f, caseAndFlags and 0x10 != 0)
             val second = reading(levels ushr 4, caseAndFlags and 0x20 != 0)
             val flipped = status and 0x20 == 0
@@ -53,16 +54,31 @@ internal data class AirPodsAdvertisement(
                 if (flipped) first else second, case)
         }
 
-        fun rejectionReason(bytes: ByteArray?): Event? {
-            if (bytes == null) return Event.NO_APPLE_DATA
-            if (bytes.size < PAYLOAD_SIZE) return Event.PAYLOAD_TOO_SHORT
-            if (bytes[0] != 0x07.toByte() || bytes[1] != 0x19.toByte() || bytes[2] != 0x01.toByte()) {
-                return Event.UNSUPPORTED_HEADER
-            }
+        fun rejectionReason(bytes: ByteArray?): Event? = inspect(bytes).rejection
 
-            val modelCode = (bytes.unsignedAt(3) shl 8) or bytes.unsignedAt(4)
-            // Other Apple audio devices use this prefix but need different component layouts.
-            return if (models.containsKey(modelCode)) null else Event.UNKNOWN_MODEL
+        internal data class Inspection(val frame: ByteArray? = null, val rejection: Event? = null)
+
+        // TLV traversal adapted from Juan Martos Cuevas's MIT-licensed PodDeck parser.
+        // See res/raw/poddeck_license.txt. Keep our validated plaintext-prefix requirement.
+        internal fun inspect(bytes: ByteArray?): Inspection {
+            if (bytes == null) return Inspection(rejection = Event.NO_APPLE_DATA)
+            var offset = 0
+            var fallback = Inspection(rejection = Event.UNSUPPORTED_HEADER)
+            while (offset + 2 <= bytes.size) {
+                val type = bytes.unsignedAt(offset)
+                val length = bytes.unsignedAt(offset + 1)
+                val end = offset + 2 + length
+                if (end > bytes.size) return Inspection(rejection = Event.PAYLOAD_TOO_SHORT)
+                if (type == 7 && length == PAYLOAD_SIZE - 2 && bytes.unsignedAt(offset + 2) == 1) {
+                    val frame = bytes.copyOfRange(offset, end)
+                    val model = (frame.unsignedAt(3) shl 8) or frame.unsignedAt(4)
+                    if (models.containsKey(model)) return Inspection(frame)
+                    fallback = Inspection(frame, Event.UNKNOWN_MODEL)
+                }
+                offset = end
+            }
+            if (offset != bytes.size || bytes.isEmpty()) return Inspection(rejection = Event.PAYLOAD_TOO_SHORT)
+            return fallback
         }
 
         private fun reading(nibble: Int, charging: Boolean): AdvertisedBattery? =

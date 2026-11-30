@@ -26,3 +26,5 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 The [build workflow](.github/workflows/android.yml) runs lint, unit tests, and APK assembly for pull requests and pushes to `main`.
 
 For testing with real AirPods advertisements on macOS, see the [Bluetooth emulator dev tools](scripts/dev-bluetooth/README.md).
+
+Continuity message parsing incorporates logic from [PodDeck](https://github.com/juanmmm21/PodDeck), with its [MIT license notice](app/src/main/res/raw/poddeck_license.txt) included in the app.

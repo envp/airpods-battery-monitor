@@ -37,7 +37,32 @@ import kotlinx.coroutines.launch
 /** App-scoped owner of the filtered BLE scan and its last accepted battery reading. */
 class BatteryRepository(context: Context) {
     val diagnostics = ScanDiagnostics()
-    private var scanStarted = false
+    private enum class ScanMode { STOPPED, FOREGROUND, BACKGROUND }
+    private var scanMode = ScanMode.STOPPED
+    private val errors = MutableStateFlow(false)
+    val scanErrors: StateFlow<Boolean> = errors.asStateFlow()
+    val scanDescription: String get() = when (scanMode) {
+        ScanMode.FOREGROUND -> "low latency, direct callback, software Apple/Continuity filtering"
+        ScanMode.BACKGROUND -> "low power, PendingIntent, Apple manufacturer filter"
+        ScanMode.STOPPED -> "stopped"
+    }
+    private val foregroundCallback = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            receiveForeground(listOf(result))
+        }
+        override fun onBatchScanResults(results: MutableList<ScanResult>) {
+            receiveForeground(results)
+        }
+        override fun onScanFailed(errorCode: Int) {
+            synchronized(this@BatteryRepository) {
+                if (scanMode != ScanMode.FOREGROUND) return
+                diagnostics.error(Event.SCAN_CALLBACK_ERROR, errorCode)
+                scanMode = ScanMode.STOPPED
+                errors.value = true
+                makeStale()
+            }
+        }
+    }
     private val application = context.applicationContext
     private val store = BatterySnapshotStore(application)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -59,65 +84,98 @@ class BatteryRepository(context: Context) {
 
     @SuppressLint("MissingPermission")
     @Synchronized
-    fun startMonitoring(): Boolean {
+    fun startMonitoring(foreground: Boolean = false): Boolean {
         diagnostics.record(Event.SCAN_REQUESTED)
         expireIfNeeded(SystemClock.elapsedRealtime(), System.currentTimeMillis())
         if (!hasPermissions()) { diagnostics.record(Event.PERMISSION_MISSING); return false }
-        if (scanStarted) { diagnostics.record(Event.SCAN_ALREADY_ACTIVE); return true }
+        val requested = if (foreground) ScanMode.FOREGROUND else ScanMode.BACKGROUND
+        if (scanMode == requested) { diagnostics.record(Event.SCAN_ALREADY_ACTIVE); return true }
         return try {
             val adapter = adapter() ?: run { diagnostics.record(Event.ADAPTER_UNAVAILABLE); return false }
             if (!adapter.isEnabled) { diagnostics.record(Event.BLUETOOTH_OFF); return false }
             val scanner = adapter.bluetoothLeScanner ?: run { diagnostics.record(Event.SCANNER_UNAVAILABLE); return false }
-            val callback = pendingResult(PendingIntent.FLAG_MUTABLE) ?: return false
-            val filter = ScanFilter.Builder()
-                .setManufacturerData(AirPodsAdvertisement.APPLE_MANUFACTURER_ID, AirPodsAdvertisement.FILTER_PREFIX)
-                .build()
-            val settings = ScanSettings.Builder()
-                .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
-                .build()
-            // Replace any subscription from an earlier process or app version.
-            scanner.stopScan(callback)
-            val result = scanner.startScan(listOf(filter), settings, callback)
-            scanStarted = result == 0 || result == ScanCallback.SCAN_FAILED_ALREADY_STARTED
-            if (scanStarted) diagnostics.record(Event.SCAN_STARTED)
-            else diagnostics.error(Event.SCAN_START_ERROR, result)
-            scanStarted
+            stopSubscriptions()
+            errors.value = false
+            if (foreground) {
+                // Avoid controller/offload filtering during discovery. Filter manufacturer data
+                // in software so a Continuity message need not begin at offset zero.
+                val settings = ScanSettings.Builder()
+                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                    .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+                    .setReportDelay(0)
+                    .build()
+                scanMode = requested
+                scanner.startScan(emptyList(), settings, foregroundCallback)
+            } else {
+                val callback = pendingResult(PendingIntent.FLAG_MUTABLE) ?: return false
+                val filter = ScanFilter.Builder()
+                    .setManufacturerData(AirPodsAdvertisement.APPLE_MANUFACTURER_ID, byteArrayOf())
+                    .build()
+                val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER).build()
+                val result = scanner.startScan(listOf(filter), settings, callback)
+                if (result != 0 && result != ScanCallback.SCAN_FAILED_ALREADY_STARTED) {
+                    diagnostics.error(Event.SCAN_START_ERROR, result)
+                    errors.value = true
+                    return false
+                }
+                scanMode = requested
+            }
+            diagnostics.record(Event.SCAN_STARTED)
+            true
         } catch (_: SecurityException) {
+            scanMode = ScanMode.STOPPED
+            errors.value = true
             diagnostics.record(Event.SECURITY_ERROR)
             false
         } catch (_: IllegalStateException) {
+            scanMode = ScanMode.STOPPED
+            errors.value = true
             diagnostics.record(Event.STATE_ERROR)
             false
         }
     }
 
     @SuppressLint("MissingPermission")
+    private fun stopSubscriptions() {
+        if (hasPermissions()) {
+            adapter()?.bluetoothLeScanner?.let { scanner ->
+                if (scanMode == ScanMode.FOREGROUND) scanner.stopScan(foregroundCallback)
+                pendingResult(PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_NO_CREATE)?.let { pending ->
+                    scanner.stopScan(pending)
+                    pending.cancel()
+                }
+            }
+        }
+        scanMode = ScanMode.STOPPED
+    }
+
     @Synchronized
     fun stopMonitoring() {
-        scanStarted = false
         diagnostics.record(Event.SCAN_STOPPED)
         stoppedAtElapsed = SystemClock.elapsedRealtime()
         try {
-            val callback = pendingResult(PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_NO_CREATE)
-            if (callback != null) {
-                try {
-                    if (hasPermissions()) adapter()?.bluetoothLeScanner?.stopScan(callback)
-                } finally {
-                    callback.cancel()
-                }
-            }
+            stopSubscriptions()
         } catch (_: SecurityException) {
-            // Permission or Bluetooth state can change before the scanner is reached.
+            diagnostics.record(Event.SECURITY_ERROR)
         } catch (_: IllegalStateException) {
-            // An unavailable adapter has already stopped scanning.
+            diagnostics.record(Event.STATE_ERROR)
+        } finally {
+            scanMode = ScanMode.STOPPED
         }
         makeStale()
+    }
+
+    @Synchronized
+    private fun receiveForeground(results: List<ScanResult>) {
+        if (scanMode == ScanMode.FOREGROUND && hasPermissions()) acceptResults(results)
     }
 
     @SuppressLint("MissingPermission")
     @Synchronized
     fun acceptScan(intent: Intent) {
-        if (intent.action != SCAN_ACTION || !hasPermissions()) return
+        if (intent.action != SCAN_ACTION || !hasPermissions() || scanMode == ScanMode.FOREGROUND) return
+        // A PendingIntent can restart the process while its scan subscription still exists.
+        if (scanMode == ScanMode.STOPPED) scanMode = ScanMode.BACKGROUND
         val error = intent.getIntExtra(BluetoothLeScanner.EXTRA_ERROR_CODE, 0)
         if (error != 0) {
             diagnostics.error(Event.SCAN_CALLBACK_ERROR, error)
@@ -127,22 +185,26 @@ class BatteryRepository(context: Context) {
             }
             return
         }
+        acceptResults(intent.scanResults())
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun acceptResults(results: List<ScanResult>) {
         val elapsedNow = SystemClock.elapsedRealtime()
         val wallNow = System.currentTimeMillis()
         expireIfNeeded(elapsedNow, wallNow)
         try {
             if (adapter()?.isEnabled != true) return
-            for (result in intent.scanResults().sortedBy { it.timestampNanos }) {
+            for (result in results.sortedBy { it.timestampNanos }) {
+                val record = result.scanRecord ?: continue
+                val payload = record.getManufacturerSpecificData(AirPodsAdvertisement.APPLE_MANUFACTURER_ID) ?: continue
                 diagnostics.record(Event.RESULTS_DELIVERED)
                 val elapsed = result.timestampNanos / 1_000_000
                 val age = elapsedNow - elapsed
                 if (elapsed <= maxOf(lastAcceptedElapsed, stoppedAtElapsed) || age !in 0 until FRESH_FOR_MILLIS) {
                     diagnostics.record(Event.STALE_OR_DUPLICATE); continue
                 }
-                val record = result.scanRecord
-                if (record == null) { diagnostics.record(Event.NO_SCAN_RECORD); continue }
-                val payload = record.getManufacturerSpecificData(AirPodsAdvertisement.APPLE_MANUFACTURER_ID)
-                if (payload != null) diagnostics.packetMetadata(payload)
+                diagnostics.packetMetadata(payload)
                 val rejection = AirPodsAdvertisement.rejectionReason(payload)
                 if (rejection != null) { diagnostics.record(rejection); continue }
                 val advertisement = AirPodsAdvertisement.decode(payload) ?: continue

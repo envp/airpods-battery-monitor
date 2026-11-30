@@ -1,5 +1,7 @@
 package dev.podcharge.diagnostics
 
+import dev.podcharge.battery.AirPodsAdvertisement
+
 /** Process-session diagnostics. Accepts only fixed event names and numeric protocol metadata. */
 class ScanDiagnostics {
     enum class Event {
@@ -27,9 +29,9 @@ class ScanDiagnostics {
     @Synchronized
     fun packetMetadata(payload: ByteArray) {
         // Never retain an address, friendly name, or encrypted payload.
-        val subtype = payload.getOrNull(2)?.toInt()?.and(0xff)
-        val model = if (payload.size >= 5) ((payload[3].toInt() and 0xff) shl 8) or
-            (payload[4].toInt() and 0xff) else null
+        val frame = AirPodsAdvertisement.inspect(payload).frame
+        val subtype = frame?.getOrNull(2)?.toInt()?.and(0xff)
+        val model = frame?.let { ((it[3].toInt() and 0xff) shl 8) or (it[4].toInt() and 0xff) }
         val key = "length=${payload.size}, subtype=${subtype ?: "unavailable"}, model=${model?.let { "0x%04x".format(it) } ?: "unavailable"}"
         if (metadata.containsKey(key) || metadata.size < 32) metadata[key] = (metadata[key] ?: 0) + 1
     }
@@ -41,7 +43,7 @@ class ScanDiagnostics {
         appendLine("Last Android scan error: ${lastScanError ?: "none"}")
         appendLine("Observed protocol metadata (up to 32 combinations):")
         metadata.forEach { (key, count) -> appendLine("$key: $count packets") }
-        appendLine("Counts cover only packets delivered by Android after the Apple proximity filter.")
+        appendLine("Counts cover Apple advertisements delivered by Android under the current scan configuration.")
         appendLine("Zero packets cannot distinguish no radio broadcasts from system filtering.")
     }
 }

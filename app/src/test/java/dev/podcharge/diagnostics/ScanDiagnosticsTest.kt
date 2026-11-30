@@ -44,4 +44,12 @@ class ScanDiagnosticsTest {
         repeat(100) { diagnostics.packetMetadata(payload(model = it)) }
         assertEquals(32, diagnostics.report().lineSequence().count { it.startsWith("length=") })
     }
+
+    @Test fun shortUnknownLayoutDoesNotInventAnAccessoryModel() {
+        val short = byteArrayOf(7, 17, 6, 0x64, 0x46) + ByteArray(14)
+        val diagnostics = ScanDiagnostics()
+        diagnostics.packetMetadata(short)
+        assertTrue(diagnostics.report().contains("model=unavailable"))
+        assertFalse(diagnostics.report().contains("0x6446"))
+    }
 }
