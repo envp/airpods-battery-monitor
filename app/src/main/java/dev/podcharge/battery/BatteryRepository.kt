@@ -213,28 +213,33 @@ class BatteryRepository(context: Context) {
             if (adapter()?.isEnabled != true) return
             for (result in results.sortedBy { it.timestampNanos }) {
                 val record = result.scanRecord ?: continue
-                val payload = record.getManufacturerSpecificData(AirPodsAdvertisement.APPLE_MANUFACTURER_ID) ?: continue
+                val payloads = AppleManufacturerData.extract(record.bytes).ifEmpty {
+                    listOfNotNull(record.getManufacturerSpecificData(AirPodsAdvertisement.APPLE_MANUFACTURER_ID))
+                }
+                if (payloads.isEmpty()) continue
                 diagnostics.record(Event.RESULTS_DELIVERED)
                 val elapsed = result.timestampNanos / 1_000_000
                 val age = elapsedNow - elapsed
                 if (elapsed <= maxOf(lastAcceptedElapsed, stoppedAtElapsed) || age !in 0 until FRESH_FOR_MILLIS) {
                     diagnostics.record(Event.STALE_OR_DUPLICATE); continue
                 }
-                diagnostics.packetMetadata(payload)
-                val rejection = AirPodsAdvertisement.rejectionReason(payload)
-                if (rejection != null) { diagnostics.record(rejection); continue }
-                val advertisement = AirPodsAdvertisement.decode(payload) ?: continue
-                diagnostics.record(Event.DECODED)
-                val device = result.device
-                val paired = device.bondState == BluetoothDevice.BOND_BONDED
-                val info = AccessoryInfo(
-                    modelName = advertisement.model.name,
-                    displayName = if (paired) device.alias ?: device.name else null,
-                    modelReference = advertisement.model.reference,
-                    confirmedPaired = paired,
-                    modelCode = advertisement.modelCode,
-                )
-                accept(device.address, info, advertisement, elapsed, wallNow - age, age)
+                for (payload in payloads) {
+                    diagnostics.packetMetadata(payload)
+                    val rejection = AirPodsAdvertisement.rejectionReason(payload)
+                    if (rejection != null) { diagnostics.record(rejection); continue }
+                    val advertisement = AirPodsAdvertisement.decode(payload) ?: continue
+                    diagnostics.record(Event.DECODED)
+                    val device = result.device
+                    val paired = device.bondState == BluetoothDevice.BOND_BONDED
+                    val info = AccessoryInfo(
+                        modelName = advertisement.model.name,
+                        displayName = if (paired) device.alias ?: device.name else null,
+                        modelReference = advertisement.model.reference,
+                        confirmedPaired = paired,
+                        modelCode = advertisement.modelCode,
+                    )
+                    accept(device.address, info, advertisement, elapsed, wallNow - age, age)
+                }
             }
         } catch (_: SecurityException) {
             diagnostics.record(Event.SECURITY_ERROR)
